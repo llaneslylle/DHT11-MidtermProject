@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Environment Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #030d06;
+      --bg2: rgba(6,20,10,0.80);
+      --bg3: rgba(10,28,16,0.65);
+      --border: rgba(0,200,80,0.12);
+      --border2: rgba(0,255,100,0.25);
+      --text: #d0ffe0;
+      --text2: #5aaa78;
+      --text3: #1e4a2e;
+      --accent-temp: #ff7043;
+      --accent-hum: #26d0f5;
+      --accent-ok: #00f57a;
+      --accent-err: #ff3366;
+      --font-display: 'Outfit', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --radius: 18px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-display);
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ── BACKGROUND ─────────────────────────────────── */
+    .bg-mesh {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 80% 60% at 15% 20%, rgba(0,100,40,0.50) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 70% at 85% 75%, rgba(0,120,60,0.38) 0%, transparent 55%),
+        radial-gradient(ellipse 50% 40% at 50% 100%, rgba(0,60,20,0.35) 0%, transparent 55%),
+        radial-gradient(ellipse 100% 80% at 50% 0%, rgba(2,14,6,0.95) 0%, transparent 70%),
+        #030d06;
+    }
+
+    .aurora {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .aurora-band {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      mix-blend-mode: screen;
+      animation: aurora-drift linear infinite;
+    }
+    .aurora-band:nth-child(1) {
+      width: 900px; height: 300px;
+      background: radial-gradient(ellipse, rgba(0,220,100,0.18), transparent 70%);
+      top: -80px; left: -100px;
+      animation-duration: 28s; animation-delay: 0s;
+    }
+    .aurora-band:nth-child(2) {
+      width: 700px; height: 250px;
+      background: radial-gradient(ellipse, rgba(0,180,60,0.14), transparent 70%);
+      top: 10%; right: -150px;
+      animation-duration: 36s; animation-delay: -10s;
+    }
+    .aurora-band:nth-child(3) {
+      width: 1100px; height: 220px;
+      background: radial-gradient(ellipse, rgba(20,255,120,0.10), transparent 70%);
+      bottom: 10%; left: -200px;
+      animation-duration: 44s; animation-delay: -22s;
+    }
+    .aurora-band:nth-child(4) {
+      width: 600px; height: 350px;
+      background: radial-gradient(ellipse, rgba(0,140,50,0.09), transparent 70%);
+      bottom: 20%; right: 5%;
+      animation-duration: 32s; animation-delay: -5s;
+    }
+
+    @keyframes aurora-drift {
+      0%   { transform: translateX(0px) translateY(0px) scaleX(1); }
+      25%  { transform: translateX(60px) translateY(30px) scaleX(1.08); }
+      50%  { transform: translateX(20px) translateY(-20px) scaleX(0.95); }
+      75%  { transform: translateX(-40px) translateY(15px) scaleX(1.04); }
+      100% { transform: translateX(0px) translateY(0px) scaleX(1); }
+    }
+
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(0,180,80,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,180,80,0.04) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 120% 100% at 50% 0%, black 30%, transparent 80%);
+    }
+
+    .bg-grain {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.025;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 300 300' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 300px 300px;
+    }
+
+    /* ── HEADER ─────────────────────────────────────── */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(3,13,6,0.75);
+      backdrop-filter: blur(24px) saturate(1.5);
+      -webkit-backdrop-filter: blur(24px) saturate(1.5);
+      border-bottom: 1px solid var(--border);
+      padding: 0 clamp(16px, 4vw, 48px);
+    }
+    .header-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      height: 64px;
+    }
+    .logo-mark {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--accent-ok);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border: 1px solid rgba(0,245,122,0.30);
+      border-radius: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      background: rgba(0,245,122,0.05);
+      text-transform: uppercase;
+    }
+    .pulse-dot {
+      width: 7px; height: 7px;
+      background: var(--accent-ok);
+      border-radius: 50%;
+      box-shadow: 0 0 8px var(--accent-ok);
+      animation: pulse 1.8s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+    @keyframes pulse {
+      0%,100% { opacity:1; transform:scale(1); box-shadow:0 0 8px var(--accent-ok); }
+      50% { opacity:0.5; transform:scale(0.7); box-shadow:0 0 3px var(--accent-ok); }
+    }
+    header h1 {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: clamp(16px, 3vw, 22px);
+      letter-spacing: -0.03em;
+      color: var(--text);
+      flex: 1;
+    }
+    header h1 span { color: var(--text2); font-weight: 300; }
+    .last-update {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      font-family: var(--font-mono);
+      flex-shrink: 0;
+    }
+    .last-update .lbl { font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.1em; }
+    .last-update .val { font-size: 12px; color: var(--text2); }
+
+    /* ── MAIN ───────────────────────────────────────── */
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: clamp(24px,5vw,48px) clamp(16px,4vw,48px);
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ── BANNER ─────────────────────────────────────── */
+    .banner { font-family:var(--font-mono); font-size:13px; padding:12px 20px; border-radius:10px; border-left:3px solid; transition:all .3s; }
+    .banner.hidden { display:none; }
+    .banner.error { background:rgba(255,51,102,.08); border-color:var(--accent-err); color:var(--accent-err); }
+    .banner.warn  { background:rgba(255,112,67,.08); border-color:var(--accent-temp); color:var(--accent-temp); }
+    .banner.ok    { background:rgba(0,245,122,.07); border-color:var(--accent-ok); color:var(--accent-ok); }
+
+    /* ── DEBUG PANEL ────────────────────────────────── */
+    .debug-panel {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: rgba(4,14,8,0.85);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 18px;
+      color: var(--text2);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      align-items: center;
+      backdrop-filter: blur(12px);
+    }
+    .debug-panel span { color: var(--text3); }
+    .debug-panel strong { color: var(--accent-ok); }
+    .debug-panel .debug-err { color: var(--accent-err); }
+    #debug-toggle {
+      margin-left: auto;
+      background: none;
+      border: 1px solid var(--border2);
+      color: var(--text3);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 3px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all .2s;
+    }
+    #debug-toggle:hover { border-color: var(--text2); color: var(--text2); }
+
+    /* ── CARDS ──────────────────────────────────────── */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%,260px),1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 24px 22px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color .3s, transform .25s, box-shadow .25s;
+      cursor: default;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border2);
+      box-shadow: 0 16px 48px rgba(0,0,0,0.5);
+    }
+
+    .card::before {
+      content:''; position:absolute; top:0; left:0; right:0; height:1px;
+    }
+    .card--temp::before   { background:linear-gradient(90deg, var(--accent-temp) 0%, transparent 70%); box-shadow: 0 0 20px var(--accent-temp); }
+    .card--hum::before    { background:linear-gradient(90deg, var(--accent-hum) 0%, transparent 70%); box-shadow: 0 0 20px var(--accent-hum); }
+    .card--status::before { background:linear-gradient(90deg, var(--accent-ok) 0%, transparent 70%); box-shadow: 0 0 20px var(--accent-ok); }
+
+    .card::after {
+      content:''; position:absolute;
+      top:-40px; left:-40px;
+      width:160px; height:160px;
+      border-radius:50%;
+      pointer-events:none;
+      opacity:0.07;
+    }
+    .card--temp::after   { background: var(--accent-temp); }
+    .card--hum::after    { background: var(--accent-hum); }
+    .card--status::after { background: var(--accent-ok); }
+
+    .card-label {
+      font-family:var(--font-mono); font-size:10px; letter-spacing:.14em;
+      text-transform:uppercase; color:var(--text3); margin-bottom:14px; font-weight:500;
+    }
+    .card-value { display:flex; align-items:baseline; gap:5px; margin-bottom:10px; }
+    .card-value .num {
+      font-family:var(--font-display); font-weight:900;
+      font-size:clamp(40px,8vw,58px); line-height:1;
+      letter-spacing:-0.05em; transition:color .4s;
+    }
+    #temp-value { color:var(--accent-temp); text-shadow: 0 0 40px rgba(255,112,67,0.4); }
+    #hum-value  { color:var(--accent-hum);  text-shadow: 0 0 40px rgba(38,208,245,0.35); }
+    .card-unit  { font-family:var(--font-mono); font-size:16px; color:var(--text2); font-weight:700; }
+    .status-value { align-items:center; min-height:58px; }
+    .card-sub { font-family:var(--font-mono); font-size:11px; color:var(--text3); letter-spacing:.04em; }
+    .card-icon {
+      position:absolute; bottom:16px; right:18px;
+      font-size:32px; opacity:.07; user-select:none; pointer-events:none;
+    }
+
+    /* ── BADGE ──────────────────────────────────────── */
+    .badge {
+      font-family:var(--font-mono); font-weight:700; font-size:18px;
+      padding:7px 20px; border-radius:8px; letter-spacing:.06em;
+      border:1px solid; transition:all .4s;
+    }
+    .badge--ok {
+      color:var(--accent-ok); border-color:rgba(0,245,122,0.35);
+      background:rgba(0,245,122,0.07);
+      box-shadow:0 0 24px rgba(0,245,122,0.15);
+    }
+    .badge--error {
+      color:var(--accent-err); border-color:rgba(255,51,102,0.35);
+      background:rgba(255,51,102,0.07);
+      box-shadow:0 0 24px rgba(255,51,102,0.15);
+    }
+    .badge--unknown { color:var(--text3); border-color:var(--text3); background:transparent; }
+
+    /* ── CHART / TABLE SECTIONS ─────────────────────── */
+    .chart-section, .table-section {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 24px;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+    .section-header {
+      display:flex; align-items:center; justify-content:space-between;
+      flex-wrap:wrap; gap:12px; margin-bottom:22px;
+    }
+    .section-header h2 {
+      font-family:var(--font-display); font-weight:800;
+      font-size:18px; letter-spacing:-0.03em;
+      display:flex; align-items:baseline; gap:10px;
+    }
+    .sub-label {
+      font-size:12px; font-weight:400; color:var(--text3);
+      font-family:var(--font-mono); letter-spacing:0;
+    }
+    .legend {
+      display:flex; align-items:center; gap:14px;
+      font-family:var(--font-mono); font-size:11px; color:var(--text2);
+    }
+    .ldot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+    .ldot-t { background:var(--accent-temp); box-shadow:0 0 6px var(--accent-temp); }
+    .ldot-h { background:var(--accent-hum);  box-shadow:0 0 6px var(--accent-hum); }
+    .chart-wrap { position:relative; width:100%; height:clamp(190px,35vw,290px); }
+
+    /* ── TABLE ──────────────────────────────────────── */
+    .table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    table { width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:12.5px; min-width:460px; }
+    thead tr { border-bottom:1px solid rgba(0,180,80,0.18); }
+    thead th {
+      padding:10px 14px; text-align:left; color:var(--text3);
+      font-size:10px; letter-spacing:.12em; text-transform:uppercase; white-space:nowrap; font-weight:500;
+    }
+    tbody tr { border-bottom:1px solid rgba(0,60,20,0.45); transition:background .15s; }
+    tbody tr:last-child { border-bottom:none; }
+    tbody tr:hover { background:rgba(0,180,80,0.05); }
+    tbody tr.row-new { animation:row-flash .7s ease-out; }
+    @keyframes row-flash { from { background:rgba(0,245,122,0.09); } to { background:transparent; } }
+    tbody td { padding:11px 14px; color:var(--text2); white-space:nowrap; }
+    tbody td:first-child { color:var(--text3); }
+    .td-temp { color:var(--accent-temp) !important; font-weight:700; }
+    .td-hum  { color:var(--accent-hum)  !important; font-weight:700; }
+    .td-ok   { color:var(--accent-ok)   !important; }
+    .td-err  { color:var(--accent-err)  !important; }
+    .t-empty { color:var(--text3); text-align:center; padding:36px !important; }
+
+    /* ── FOOTER ─────────────────────────────────────── */
+    footer {
+      text-align:center; padding:20px clamp(16px,4vw,48px) 44px;
+      font-family:var(--font-mono); font-size:11px; color:var(--text3);
+      position:relative; z-index:1; letter-spacing:.05em;
+    }
+    footer strong { color: var(--text2); font-weight:500; }
+
+    /* ── RESPONSIVE ─────────────────────────────────── */
+    @media (max-width:600px) {
+      .header-inner { height:auto; padding:12px 0; flex-wrap:wrap; }
+      .last-update { display:none; }
+      .cards-grid { grid-template-columns:1fr 1fr; }
+      .card--status { grid-column:1 / -1; }
+      .card { padding:18px 14px 16px; }
+      .card-value .num { font-size:36px; }
+      .chart-section, .table-section { padding:18px 14px; }
+    }
+    @media (max-width:360px) {
+      .cards-grid { grid-template-columns:1fr; }
+      .card--status { grid-column:auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="bg-mesh"></div>
+  <div class="aurora">
+    <div class="aurora-band"></div>
+    <div class="aurora-band"></div>
+    <div class="aurora-band"></div>
+    <div class="aurora-band"></div>
+  </div>
+  <div class="bg-grid"></div>
+  <div class="bg-grain"></div>
+
+  <header>
+    <div class="header-inner">
+      <div class="logo-mark">
+        <span class="pulse-dot"></span>LIVE
+      </div>
+      <h1>ESP32 <span>Environment Monitor</span></h1>
+      <div class="last-update">
+        <span class="lbl">Last update</span>
+        <span class="val" id="last-update-time">—</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner hidden"></div>
+
+    <div class="debug-panel" id="debug-panel">
+      <span>Status:</span> <strong id="dbg-status">Initializing...</strong>
+      <span>Fetch count:</span> <strong id="dbg-count">0</strong>
+      <span>Rows returned:</span> <strong id="dbg-rows">—</strong>
+      <span>Last error:</span> <strong id="dbg-err" class="debug-err">none</strong>
+      <button id="debug-toggle" onclick="toggleDebug()">Hide Debug</button>
+    </div>
+
+    <section class="cards-grid">
+      <div class="card card--temp">
+        <div class="card-label">Temperature</div>
+        <div class="card-value">
+          <span class="num" id="temp-value">—</span>
+          <span class="card-unit">°C</span>
+        </div>
+        <div class="card-sub" id="temp-sub">Waiting for data...</div>
+        <div class="card-icon">🌡️</div>
+      </div>
+      <div class="card card--hum">
+        <div class="card-label">Humidity</div>
+        <div class="card-value">
+          <span class="num" id="hum-value">—</span>
+          <span class="card-unit">%</span>
+        </div>
+        <div class="card-sub" id="hum-sub">Waiting for data...</div>
+        <div class="card-icon">💧</div>
+      </div>
+      <div class="card card--status">
+        <div class="card-label">Sensor Status</div>
+        <div class="card-value status-value">
+          <span id="status-badge" class="badge badge--unknown">—</span>
+        </div>
+        <div class="card-sub" id="status-sub">Waiting for data...</div>
+        <div class="card-icon">📡</div>
+      </div>
+    </section>
+
+    <section class="chart-section">
+      <div class="section-header">
+        <h2>History <span class="sub-label">Last 50 readings</span></h2>
+        <div class="legend">
+          <span class="ldot ldot-t"></span>Temperature
+          <span class="ldot ldot-h"></span>Humidity
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="sensorChart"></canvas>
+      </div>
+    </section>
+
+    <section class="table-section">
+      <div class="section-header">
+        <h2>Recent Readings</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Temp (°C)</th><th>Humidity (%)</th><th>Sensor</th><th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="table-body">
+            <tr><td colspan="5" class="t-empty">Loading data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Auto-refreshes every <strong>5 seconds</strong> · ESP32 + DHT11 + Supabase
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script>
+    const SUPABASE_URL = "https://xyihdtagtxfscdvoeczk.supabase.co";
+    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh5aWhkdGFndHhmc2Nkdm9lY3prIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ4NTkxMDYsImV4cCI6MjA5MDQzNTEwNn0.d-324NGb_7cjvqn-fFtFC-6zWQjCG1v09xu7hM_J_mc";
+    const TABLE = "sensor_readings";
+    const REFRESH_MS = 5000;
+    const LIMIT = 50;
+
+    let db;
+    try {
+      if (window.supabase && typeof window.supabase.createClient === 'function') {
+        db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      } else if (window.supabase && typeof window.supabase === 'object') {
+        db = window.supabase;
+      } else { throw new Error("Supabase library not loaded correctly"); }
+    } catch(e) { console.error("Supabase init error:", e); }
+
+    let fetchCount = 0, debugVisible = true;
+
+    function toggleDebug() {
+      const panel = document.getElementById('debug-panel');
+      debugVisible = !debugVisible;
+      panel.style.display = debugVisible ? 'flex' : 'none';
+      document.getElementById('debug-toggle').textContent = debugVisible ? 'Hide Debug' : 'Show Debug';
+    }
+
+    function setDebug(status, rows, err) {
+      document.getElementById('dbg-status').textContent = status;
+      document.getElementById('dbg-count').textContent  = fetchCount;
+      if (rows !== null) document.getElementById('dbg-rows').textContent = rows;
+      if (err)  { document.getElementById('dbg-err').textContent = err; document.getElementById('dbg-err').style.color = 'var(--accent-err)'; }
+      else      { document.getElementById('dbg-err').textContent = 'none'; document.getElementById('dbg-err').style.color = 'var(--accent-ok)'; }
+    }
+
+    const tempVal     = document.getElementById("temp-value");
+    const humVal      = document.getElementById("hum-value");
+    const tempSub     = document.getElementById("temp-sub");
+    const humSub      = document.getElementById("hum-sub");
+    const statusBadge = document.getElementById("status-badge");
+    const statusSub   = document.getElementById("status-sub");
+    const lastUpd     = document.getElementById("last-update-time");
+    const banner      = document.getElementById("banner");
+    const tableBody   = document.getElementById("table-body");
+
+    let chart = null, lastRowId = null;
+
+    function showBanner(msg, type) { banner.textContent = msg; banner.className = "banner " + type; }
+    function hideBanner() { banner.className = "banner hidden"; }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      try { return new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}); } catch(e) { return iso; }
+    }
+    function fmtDateTime(iso) {
+      if (!iso) return "—";
+      try { return new Date(iso).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}); } catch(e) { return iso; }
+    }
+    function tempLabel(t) { if (t == null || isNaN(t)) return "—"; return t < 18 ? "Cool" : t <= 26 ? "Comfortable" : t <= 30 ? "Warm" : "Hot"; }
+    function humLabel(h)  { if (h == null || isNaN(h)) return "—"; return h < 30 ? "Dry" : h <= 60 ? "Comfortable" : h <= 80 ? "Humid" : "Very Humid"; }
+    function safeNum(v)   { const n = parseFloat(v); return isNaN(n) ? null : n; }
+
+    function initChart() {
+      Chart.defaults.color       = "#1e4a2e";
+      Chart.defaults.borderColor = "rgba(0,80,30,0.4)";
+      const ctx = document.getElementById("sensorChart").getContext("2d");
+      chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            { label:"Temperature", data:[], borderColor:"#ff7043", backgroundColor:"rgba(255,112,67,0.06)", borderWidth:2, pointRadius:3, pointBackgroundColor:"#ff7043", pointBorderWidth:0, tension:0.4, fill:true, yAxisID:"yT" },
+            { label:"Humidity",    data:[], borderColor:"#26d0f5", backgroundColor:"rgba(38,208,245,0.05)", borderWidth:2, pointRadius:3, pointBackgroundColor:"#26d0f5", pointBorderWidth:0, tension:0.4, fill:true, yAxisID:"yH" }
+          ]
+        },
+        options: {
+          responsive:true, maintainAspectRatio:false, animation:{duration:400},
+          interaction:{mode:"index",intersect:false},
+          plugins: {
+            legend:{display:false},
+            tooltip:{
+              backgroundColor:"rgba(4,14,8,0.97)", borderColor:"rgba(0,180,80,0.25)", borderWidth:1,
+              titleColor:"#5aaa78", bodyColor:"#d0ffe0",
+              titleFont:{family:"JetBrains Mono",size:11}, bodyFont:{family:"JetBrains Mono",size:12},
+              padding:12,
+              callbacks:{ label: c => ` ${c.dataset.label}: ${c.parsed.y}${c.datasetIndex===0?"°C":"%"}` }
+            }
+          },
+          scales: {
+            x: { grid:{color:"rgba(0,80,30,0.3)"}, ticks:{font:{family:"JetBrains Mono",size:10},color:"#1e4a2e",maxRotation:0,autoSkip:true,maxTicksLimit:8} },
+            yT:{ type:"linear", position:"left",  grid:{color:"rgba(0,80,30,0.3)"},       ticks:{font:{family:"JetBrains Mono",size:10},color:"#ff7043",callback:v=>v+"°"} },
+            yH:{ type:"linear", position:"right",  grid:{drawOnChartArea:false},            ticks:{font:{family:"JetBrains Mono",size:10},color:"#26d0f5",callback:v=>v+"%"} }
+          }
+        }
+      });
+    }
+
+    function updateChart(rows) {
+      if (!chart) return;
+      const asc = [...rows].reverse();
+      chart.data.labels           = asc.map(r => fmtTime(r.created_at));
+      chart.data.datasets[0].data = asc.map(r => { const n = safeNum(r.temperature); return n !== null ? parseFloat(n.toFixed(1)) : null; });
+      chart.data.datasets[1].data = asc.map(r => { const n = safeNum(r.humidity);    return n !== null ? parseFloat(n.toFixed(1)) : null; });
+      chart.update();
+    }
+
+    function updateTable(rows) {
+      if (!rows || !rows.length) { tableBody.innerHTML = `<tr><td colspan="5" class="t-empty">No data yet.</td></tr>`; return; }
+      tableBody.innerHTML = rows.map((r, i) => {
+        const isNewRow = i === 0 && lastRowId !== null && String(r.id) !== String(lastRowId);
+        const temp = safeNum(r.temperature), hum = safeNum(r.humidity);
+        return `<tr class="${isNewRow ? "row-new" : ""}">
+          <td>${r.id ?? "—"}</td>
+          <td class="td-temp">${temp !== null ? temp.toFixed(1) : "—"}</td>
+          <td class="td-hum">${hum  !== null ? hum.toFixed(1)  : "—"}</td>
+          <td class="${r.sensor_ok ? "td-ok" : "td-err"}">${r.sensor_ok ? "✓ OK" : "✗ Error"}</td>
+          <td>${fmtDateTime(r.created_at)}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    async function fetchData() {
+      fetchCount++;
+      setDebug("Fetching...", null, null);
+      try {
+        const { data, error } = await db.from(TABLE).select("id, temperature, humidity, sensor_ok, created_at").order("created_at", { ascending: false }).limit(LIMIT);
+        if (error) { console.error("[Supabase error]", error); setDebug("Error", 0, error.message); showBanner("⚠ Supabase error: " + error.message, "error"); return; }
+        if (!data || data.length === 0) { setDebug("No data", 0, null); showBanner("No readings found. Make sure your ESP32 is running.", "warn"); tableBody.innerHTML = `<tr><td colspan="5" class="t-empty">No data yet. ESP32 may not be sending.</td></tr>`; return; }
+        hideBanner();
+        setDebug("OK ✓", data.length, null);
+        const latest = data[0];
+        const temp = safeNum(latest.temperature), hum = safeNum(latest.humidity);
+        tempVal.textContent = temp !== null ? temp.toFixed(1) : "ERR";
+        humVal.textContent  = hum  !== null ? hum.toFixed(1)  : "ERR";
+        tempSub.textContent = tempLabel(temp);
+        humSub.textContent  = humLabel(hum);
+        lastUpd.textContent = fmtTime(latest.created_at);
+        if (latest.sensor_ok) { statusBadge.textContent = "WORKING"; statusBadge.className = "badge badge--ok"; statusSub.textContent = "Reading normally"; }
+        else { statusBadge.textContent = "ERROR"; statusBadge.className = "badge badge--error"; statusSub.textContent = "Sensor NaN — check wiring"; }
+        updateChart(data);
+        updateTable(data);
+        lastRowId = latest.id;
+      } catch (err) { console.error("[fetchData exception]", err); setDebug("Exception!", null, err.message); showBanner("⚠ Network/fetch error: " + err.message, "error"); }
+    }
+
+    function subscribeRealtime() {
+      try {
+        db.channel("sensor-live").on("postgres_changes", { event:"INSERT", schema:"public", table:TABLE }, (payload) => { console.log("[Realtime] New row:", payload.new); fetchData(); }).subscribe((status) => { console.log("[Realtime] Status:", status); });
+      } catch(e) { console.warn("[Realtime] Falling back to polling:", e.message); }
+    }
+
+    initChart();
+    fetchData();
+    subscribeRealtime();
+    setInterval(fetchData, REFRESH_MS);
+  </script>
+</body>
+</html>
